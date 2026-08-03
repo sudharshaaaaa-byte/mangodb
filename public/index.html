@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Mongo Search App</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #262b36;
+    --text: #e7e9ee;
+    --muted: #8b93a7;
+    --accent: #4f8cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    padding: 40px 16px;
+  }
+  .wrap { width: 100%; max-width: 640px; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  p.sub { color: var(--muted); margin-top: 0; font-size: 0.9rem; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 24px;
+  }
+  label { display:block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+  input, textarea {
+    width: 100%;
+    background: #0f1115;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 12px;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    margin-bottom: 14px;
+    font-family: inherit;
+  }
+  textarea { min-height: 80px; resize: vertical; font-family: monospace; }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  button:hover { opacity: 0.9; }
+  .search-row { display: flex; gap: 8px; }
+  .search-row input { margin-bottom: 0; }
+  #results { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+  .item {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: #12141a;
+  }
+  .item .title { font-weight: 600; margin-bottom: 4px; }
+  .item pre {
+    background: #0a0b0e;
+    padding: 8px;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-size: 0.8rem;
+    color: #b8c2d9;
+    margin: 6px 0 0 0;
+  }
+  .item .del { float: right; color: #ff6b6b; cursor: pointer; font-size: 0.8rem; background:none; border:none; padding:0; }
+  .empty { color: var(--muted); font-size: 0.9rem; }
+  #status { font-size: 0.85rem; margin-top: -6px; margin-bottom: 14px; min-height: 1em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🍃 Mongo Search App</h1>
+  <p class="sub">Store anything. Find it again with the search bar.</p>
+
+  <div class="panel">
+    <label for="title">Title / label</label>
+    <input id="title" placeholder="e.g. Grocery list" />
+
+    <label for="data">Data (plain text or JSON)</label>
+    <textarea id="data" placeholder='e.g. Milk, eggs, bread   OR   {"note": "call mom"}'></textarea>
+
+    <div id="status"></div>
+    <button onclick="saveItem()">Save to MongoDB</button>
+  </div>
+
+  <div class="panel">
+    <label for="search">Search</label>
+    <div class="search-row">
+      <input id="search" placeholder="Type to search..." oninput="debouncedSearch()" />
+      <button onclick="runSearch()">Search</button>
+    </div>
+    <div id="results"></div>
+  </div>
+</div>
+
+<script>
+const API = '/api/items';
+
+async function saveItem() {
+  const title = document.getElementById('title').value.trim();
+  const raw = document.getElementById('data').value.trim();
+  const statusEl = document.getElementById('status');
+  if (!title || !raw) {
+    statusEl.textContent = 'Please fill in both fields.';
+    statusEl.style.color = '#ff6b6b';
+    return;
+  }
+  // Try to parse as JSON, otherwise store as plain text
+  let data;
+  try { data = JSON.parse(raw); } catch { data = raw; }
+
+  const res = await fetch(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, data })
+  });
+  if (res.ok) {
+    statusEl.textContent = 'Saved ✔';
+    statusEl.style.color = '#4fdf8c';
+    document.getElementById('title').value = '';
+    document.getElementById('data').value = '';
+    runSearch();
+  } else {
+    statusEl.textContent = 'Error saving item.';
+    statusEl.style.color = '#ff6b6b';
+  }
+}
+
+let debounceTimer;
+function debouncedSearch() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(runSearch, 300);
+}
+
+async function runSearch() {
+  const q = document.getElementById('search').value.trim();
+  const res = await fetch(`${API}/search?q=${encodeURIComponent(q)}`);
+  const items = await res.json();
+  renderResults(items);
+}
+
+function renderResults(items) {
+  const el = document.getElementById('results');
+  if (!items.length) {
+    el.innerHTML = '<div class="empty">No results yet. Save something above, or try a different search.</div>';
+    return;
+  }
+  el.innerHTML = items.map(it => `
+    <div class="item">
+      <button class="del" onclick="deleteItem('${it._id}')">delete</button>
+      <div class="title">${escapeHtml(it.title)}</div>
+      <pre>${escapeHtml(typeof it.data === 'string' ? it.data : JSON.stringify(it.data, null, 2))}</pre>
+    </div>
+  `).join('');
+}
+
+async function deleteItem(id) {
+  await fetch(`${API}/${id}`, { method: 'DELETE' });
+  runSearch();
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+runSearch(); // load everything on page load
+</script>
+</body>
+</html>
