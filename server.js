@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -8,8 +9,9 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ---- 1. Connect to your local MongoDB (same one shown in Compass) ----
-const MONGO_URI = 'mongodb://127.0.0.1:27017/mySearchApp';
+// ---- 1. Connect to MongoDB ----
+// Uses an environment variable in production (Atlas), falls back to local Mongo for dev
+const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/mySearchApp';
 
 mongoose.connect(MONGO_URI)
   .then(() => console.log('✅ Connected to MongoDB at', MONGO_URI))
@@ -78,5 +80,5 @@ app.delete('/api/items/:id', async (req, res) => {
   }
 });
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`🚀 Server running at http://localhost:${PORT}`));
